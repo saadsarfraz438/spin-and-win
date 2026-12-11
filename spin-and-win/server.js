@@ -1,0 +1,75 @@
+const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
+const PORT = process.env.PORT || 3000;
+const ADMIN = process.env.ADMIN_PASSWORD || crypto.randomBytes(6).toString('hex');
+const DB = path.join(__dirname, 'data.json');
+
+// chance is in percent; all must total 100
+const defaults = [
+  { label: 'Try again', chance: 42.25, win: false },
+  { label: 'Rs 40', chance: 5, win: true },
+  { label: 'Rs 80', chance: 2.5, win: true },
+  { label: 'Better luck', chance: 42.25, win: false },
+  { label: 'Rs 40', chance: 5, win: true },
+  { label: 'Rs 150', chance: 0.5, win: true },
+  { label: 'Rs 80', chance: 2.5, win: true }
+];
+const db = fs.existsSync(DB) ? JSON.parse(fs.readFileSync(DB)) : { prizes: defaults, spins: [] };
+const save = () => { fs.writeFileSync(DB + '.tmp', JSON.stringify(db, null, 2)); fs.renameSync(DB + '.tmp', DB); };
+
+const send = (res, code, body, headers = {}) => {
+  res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers });
+  res.end(JSON.stringify(body));
+};
+const read = req => new Promise(done => {
+  let s = '';
+  req.on('data', c => { s += c; if (s.length > 1e4) req.destroy(); });
+  req.on('end', () => { try { done(JSON.parse(s) || {}); } catch { done({}); } });
+});
+const byCookie = req => {
+  const m = /(?:^|; )spin=([a-f0-9]+)/.exec(req.headers.cookie || '');
+  return m && db.spins.find(s => s.token === m[1]);
+};
+const result = s => ({ prizes: s.wheel, index: s.index, label: s.label, win: s.win, code: s.code });
+
+function pick() { // secure random, decided only on the server
+  let r = crypto.randomInt(10000);
+  return db.prizes.findIndex(p => (r -= Math.round(p.chance * 100)) < 0);
+}
+
+http.createServer(async (req, res) => {
+  const url = req.url.split('?')[0];
+  if (url === '/api/state') {
+    const s = byCookie(req);
+    return send(res, 200, s ? { used: result(s) } : { prizes: db.prizes.map(p => ({ label: p.label, win: p.win })) });
+  }
+  if (url === '/api/spin' && req.method === 'POST') {
+    const b = await read(req);
+    const name = String(b.name || '').trim().slice(0, 60);
+    const phone = String(b.phone || '').replace(/[\s-]/g, '').replace(/^(\+92|0092|92)/, '0');
+    if (!name || !/^03\d{9}$/.test(phone)) return send(res, 400, { error: 'Enter your name and a mobile number like 03001234567.' });
+    if (byCookie(req) || db.spins.some(s => s.phone === phone))
+      return send(res, 409, { error: 'You have already used your spin.' });
+    const index = pick(), p = db.prizes[index], token = crypto.randomBytes(16).toString('hex');
+    const spin = { name, phone, token, index, label: p.label, win: p.win,
+      wheel: db.prizes.map(x => ({ label: x.label, win: x.win })),
+      code: crypto.randomBytes(4).toString('hex').toUpperCase(), time: new Date().toISOString() };
+    db.spins.push(spin); save();
+    return send(res, 200, result(spin), { 'Set-Cookie': `spin=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000` });
+  }
+  if (url === '/api/admin') {
+    if (req.headers['x-password'] !== ADMIN) return send(res, 401, { error: 'Wrong password.' });
+    if (req.method === 'POST') {
+      const list = (await read(req)).prizes;
+      const ok = Array.isArray(list) && list.length >= 2 && list.length <= 12 &&
+        list.every(p => p && String(p.label).trim() && Number.isFinite(p.chance) && p.chance >= 0) &&
+        list.reduce((t, p) => t + Math.round(p.chance * 100), 0) === 10000;
+      if (!ok) return send(res, 400, { error: 'Use 2 to 12 named prizes with chances totalling 100.' });
+      db.prizes = list.map(p => ({ label: String(p.label).trim().slice(0, 14), chance: p.chance, win: !!p.win })); save();
+    }
+    return send(res, 200, { prizes: db.prizes, spins: db.spins.map(({ token, wheel, ...s }) => s) });
+  }
+  const file = { '/': 'index.html', '/admin': 'admin.html' }[url];
+  if (!file) return send(res, 404, { error: 'Not found' });
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+  fs.createReadStream(path.join(__dirname, 'public', file)).pipe(res);
+}).listen(PORT, () => console.log(`Open http://localhost:${PORT}\nAdmin: /admin  password: ${ADMIN}`));

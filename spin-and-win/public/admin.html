@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Admin: By Affiliate Marketing</title>
+<style>body{font:16px system-ui;max-width:720px;margin:auto;padding:16px}input,button{font:inherit;padding:8px;margin:3px}input[type=text]{width:130px}input[type=number]{width:90px}.scroll{overflow-x:auto}td,th{padding:6px 10px;border-bottom:1px solid #ccc;text-align:left}</style>
+<h1>Admin</h1><input id="pw" type="password" placeholder="Password"><button id="login">Sign in</button><p id="msg"></p>
+<div id="panel" hidden><h2>Prizes (label, chance %, is a win)</h2><div id="rows"></div><button id="add">Add prize</button><button id="save">Save prizes</button>
+<h2>Spin results</h2><div class="scroll"><table id="spins"></table></div></div>
+<script>
+const $ = id => document.getElementById(id);
+function row(p = { label: '', chance: 0, win: false }) {
+  const d = document.createElement('div');
+  d.innerHTML = '<input type="text" maxlength="14"><input type="number" step="0.01" min="0"><input type="checkbox"><button>Remove</button>';
+  const [l, c, w] = d.querySelectorAll('input'); l.value = p.label; c.value = p.chance; w.checked = p.win;
+  d.querySelector('button').onclick = () => d.remove(); $('rows').append(d);
+}
+async function call(body) {
+  const res = await fetch('/api/admin', { method: body ? 'POST' : 'GET', headers: { 'x-password': $('pw').value }, body: body && JSON.stringify(body) });
+  const r = await res.json(); $('msg').textContent = r.error || (body ? 'Prizes saved.' : '');
+  if (!res.ok) return;
+  $('panel').hidden = false; $('rows').textContent = ''; r.prizes.forEach(row);
+  const t = $('spins'); t.textContent = '';
+  [['Name','Mobile','Result','Code','Time'], ...r.spins.map(s => [s.name, s.phone, s.label, s.code, new Date(s.time).toLocaleString()])]
+    .forEach(cells => { const tr = t.insertRow(); cells.forEach(v => tr.insertCell().textContent = v); });
+}
+$('login').onclick = () => call(); $('add').onclick = () => row();
+$('save').onclick = () => call({ prizes: [...$('rows').children].map(d => { const [l, c, w] = d.querySelectorAll('input'); return { label: l.value, chance: Number(c.value), win: w.checked }; }) });
+</script>

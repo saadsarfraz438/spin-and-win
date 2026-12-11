@@ -1,0 +1,45 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>By Affiliate Marketing: Spin & Win</title>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#143d36;color:#fff;font:500 16px 'Baloo 2',system-ui,sans-serif;text-align:center;padding:20px}
+h1{margin:0;font-size:clamp(1.7rem,7vw,2.8rem);line-height:1.1}p{margin:6px 0}
+.stage{position:relative;width:min(100%,420px);margin:22px auto}
+.stage:before{content:'';position:absolute;z-index:1;left:calc(50% - 16px);top:-8px;border:16px solid transparent;border-top:32px solid #fff;border-bottom:0}
+svg{display:block;width:100%;border-radius:50%;border:10px solid #f2b82e;transition:transform 5s cubic-bezier(.12,.7,.1,1)}
+form{max-width:340px;margin:auto;display:grid;gap:10px}
+input,button{font:inherit;padding:12px 14px;border-radius:10px;border:0}
+button{background:#f2b82e;color:#143d36;font-weight:800;font-size:1.3rem;cursor:pointer}button:disabled{opacity:.5}
+:focus-visible{outline:3px solid #ff7a59}#msg{font-size:1.25rem;min-height:2em}
+@media(prefers-reduced-motion:reduce){svg{transition-duration:.5s}}
+</style>
+<h1>By Affiliate Marketing</h1><p>Spin & Win. One spin per person.</p>
+<div class="stage"><svg id="wheel" viewBox="-100 -100 200 200" role="img" aria-label="Prize wheel"></svg></div>
+<p id="msg" aria-live="polite"></p>
+<form id="form"><input name="name" placeholder="Your name" required maxlength="60"><input name="phone" placeholder="Mobile number (03XXXXXXXXX)" inputmode="tel" required><button>Spin</button></form>
+<script>
+const $ = id => document.getElementById(id), wheel = $('wheel'), form = $('form'), btn = form.querySelector('button');
+const colors = ['#e4572e','#2b7a9b','#7b4fa3','#c2416b','#3f8f4f','#b7791f','#4757a8'];
+function draw(list) {
+  const n = list.length, a = 360 / n, pt = d => `${100*Math.sin(d*Math.PI/180)} ${-100*Math.cos(d*Math.PI/180)}`;
+  wheel.innerHTML = list.map((p, i) => `<path d="M0 0L${pt(i*a)}A100 100 0 0 1 ${pt((i+1)*a)}Z" fill="${colors[i%7]}" stroke="#fff" stroke-width=".8"/><text transform="rotate(${(i+.5)*a-90})" x="58" y="4" text-anchor="middle" fill="#fff" font-size="${p.win?12:8.5}" font-weight="800"></text>`).join('') + '<circle r="13" fill="#f2b82e" stroke="#fff" stroke-width="3"/>';
+  wheel.querySelectorAll('text').forEach((t, i) => t.textContent = list[i].label);
+}
+const turnTo = (i, n, turns) => wheel.style.transform = `rotate(${360*turns + 360 - (i+.5)*360/n}deg)`;
+const announce = r => $('msg').textContent = r.win ? `Congratulations! You won ${r.label}. Claim code: ${r.code}` : `${r.label}. No prize this time.`;
+fetch('/api/state').then(r => r.json()).then(s => {
+  if (!s.used) return draw(s.prizes);
+  const u = s.used; draw(u.prizes); turnTo(u.index, u.prizes.length, 0); form.hidden = true;
+  announce(u); $('msg').prepend('You have already used your spin. ');
+}).catch(() => $('msg').textContent = 'Could not load the wheel. Refresh the page.');
+form.onsubmit = async e => {
+  e.preventDefault(); btn.disabled = true; $('msg').textContent = '';
+  try {
+    const res = await fetch('/api/spin', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(form))) });
+    const r = await res.json();
+    if (!res.ok) { $('msg').textContent = r.error; btn.disabled = false; return; }
+    draw(r.prizes); form.hidden = true; wheel.getBoundingClientRect(); turnTo(r.index, r.prizes.length, 6);
+    setTimeout(() => announce(r), matchMedia('(prefers-reduced-motion: reduce)').matches ? 600 : 5100);
+  } catch { $('msg').textContent = 'Connection lost. Refresh to check your spin.'; }
+};
+</script>
