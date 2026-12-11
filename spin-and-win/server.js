@@ -2,7 +2,7 @@ const http = require('http'), fs = require('fs'), path = require('path'), crypto
 const PORT = process.env.PORT || 3000;
 const ADMIN = process.env.ADMIN_PASSWORD || (process.env.NODE_ENV === 'production' ? null : crypto.randomBytes(6).toString('hex'));
 if (!ADMIN) throw new Error('ADMIN_PASSWORD must be set in production.');
-const DB = path.join(__dirname, 'data.json');
+const DB = process.env.DATA_FILE || path.join(__dirname, 'data.json');
 const SPIN_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 // chance is in percent; all must total 100

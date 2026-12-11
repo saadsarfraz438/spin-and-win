@@ -6,6 +6,6 @@
     "dev": "node spin-and-win/server.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": "24.x"
   }
 }

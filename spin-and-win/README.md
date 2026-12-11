@@ -2,12 +2,11 @@
 
 ## Run locally
 
-1. Install Node.js 18 or newer.
-2. From the repository root run:
+1. Install Node.js 24.
+2. From the repository root, set an admin password and start the app:
 
 ```powershell
-$env:NODE_ENV = "development"
-$env:ADMIN_PASSWORD = "moeezbeta"
+$env:ADMIN_PASSWORD = "choose-a-local-password"
 npm start
 ```
 
@@ -15,42 +14,41 @@ npm start
 
 Each phone number can spin once every 24 hours. Past spin results remain in the admin history. Admins can use **Delete user data** on a result to remove every saved spin for that phone number.
 
+## Render backend and Vercel frontend
+
+Render runs the Node.js app and stores its JSON database on a persistent disk. Vercel serves the static pages and proxies `/api/*` requests to that Render service. This keeps the browser on one origin, so the spin cookie works without cross-site cookie settings.
+
+### 1. Deploy the backend to Render
+
+1. Push the repository to GitHub.
+2. In Render, choose **New** > **Blueprint** and select this repository. Render reads `render.yaml` from the repository root.
+3. Set the prompted `ADMIN_PASSWORD` environment variable to a strong, unique password. Do not put the password in the repository.
+4. Create the service. The blueprint uses Node 24, runs `npm start`, and mounts a 1 GB persistent disk at `/var/data`.
+5. After deployment, copy the service's public URL, for example `https://spin-and-win.onrender.com`.
+
+The persistent disk requires a paid Render plan. Do not remove the disk or change `DATA_FILE` to the app directory if spin history and prize settings must survive restarts.
+
+### 2. Connect Vercel to Render
+
+1. In `vercel.json`, replace `https://YOUR-RENDER-SERVICE.onrender.com` with the exact Render service URL, keeping `/api/$1` at the end of the destination.
+2. Commit and push that change.
+3. In Vercel, import the same GitHub repository. Keep the project root as the root directory and use Node.js 24.
+4. Deploy. The Vercel site serves the wheel and admin UI; its `/api/*` routes are forwarded to Render.
+5. Open both `/` and `/admin` on the Vercel domain and verify that a test spin appears in the admin history.
+
+Use the Vercel URL as the public site. The Render URL also serves the app directly. Both frontends use the same Render data and admin password. If the Render service URL changes, update `vercel.json` and redeploy Vercel.
+
 ## Environment variables
 
 | Variable | Required | Purpose |
 |---|---:|---|
 | `ADMIN_PASSWORD` | Yes in production | Password for `/admin` and admin API actions |
 | `NODE_ENV` | No | Set to `production` to enable Secure cookies and require the admin password |
-| `PORT` | No | Local server port; defaults to 3000 |
+| `DATA_FILE` | No | Database JSON path; Render sets this to `/var/data/data.json` |
+| `PORT` | No | Server port; defaults to 3000 locally |
 
-Never commit `.env` files or passwords. Copy `.env.example` locally and replace placeholders.
-
-## Azure App Service
-
-1. Create a Linux App Service with Node 18+.
-2. Set `NODE_ENV=production` and `ADMIN_PASSWORD` to a strong secret in App Service > Configuration > Application settings.
-3. Set the startup command to `npm start`.
-4. Deploy the repository.
-5. Configure HTTPS and use an external persistent database or Azure Storage-backed mount. The included `data.json` file is not suitable for reliable multi-instance production storage.
-
-## Vercel
-
-1. Import the GitHub repository and keep the repository root as the project root.
-2. Add `NODE_ENV=production` and `ADMIN_PASSWORD` as environment variables for Production (and Preview if needed).
-3. Deploy.
-
-`vercel.json` serves the static pages and routes `/api/*` to the Node handler.
-
-**Important:** Vercel serverless instances have ephemeral local storage. `data.json` writes are not durable or shared across instances. Use a Vercel-compatible database such as Postgres/Redis before a public launch.
+Never commit `.env` files, passwords, or `spin-and-win/data.json`.
 
 ## GitHub privacy
 
-`spin-and-win/data.json` is ignored and should be removed from Git tracking:
-
-```powershell
-git rm --cached spin-and-win/data.json spin-and-win/data.json.tmp
-git add .gitignore
-git commit -m "Remove local data and secret files from tracking"
-```
-
-If the file was previously pushed, removing it in a later commit does not remove it from Git history. Rewrite history and force-push only after coordinating with collaborators, or rotate/delete all exposed passwords and sensitive data.
+`spin-and-win/data.json` is ignored and must not be added to Git tracking. If the file was previously pushed, ignoring or deleting it in a later commit does not remove it from Git history. If it contained real user data, coordinate a history rewrite with collaborators and rotate any exposed credentials before making the repository public.
