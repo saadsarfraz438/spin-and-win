@@ -16,6 +16,7 @@ const defaults = [
   { label: 'Rs 80', chance: 2.5, win: true }
 ];
 const db = fs.existsSync(DB) ? JSON.parse(fs.readFileSync(DB)) : { prizes: defaults, spins: [] };
+db.notice = typeof db.notice === 'string' ? db.notice : '';
 const save = () => { fs.writeFileSync(DB + '.tmp', JSON.stringify(db, null, 2)); fs.renameSync(DB + '.tmp', DB); };
 
 const send = (res, code, body, headers = {}) => {
@@ -44,17 +45,21 @@ const server = http.createServer(async (req, res) => {
   const url = req.url.split('?')[0];
   if (url === '/api/state') {
     const s = byCookie(req);
-    return send(res, 200, s ? { used: result(s) } : { prizes: db.prizes.map(p => ({ label: p.label, win: p.win })) });
+    return send(res, 200, { notice: db.notice, ...(s ? { used: result(s) } : { prizes: db.prizes.map(p => ({ label: p.label, win: p.win })) }) });
   }
   if (url === '/api/spin' && req.method === 'POST') {
     const b = await read(req);
     const name = String(b.name || '').trim().slice(0, 60);
     const phone = phoneNumber(b.phone);
+    const walletType = String(b.walletType || '');
+    const walletName = String(b.walletName || '').trim().slice(0, 50);
     if (!name || !/^03\d{9}$/.test(phone)) return send(res, 400, { error: 'Enter your name and a mobile number like 03001234567.' });
+    if (!['JazzCash', 'EasyPaisa', 'Other'].includes(walletType) || (walletType === 'Other' && !walletName))
+      return send(res, 400, { error: 'Choose JazzCash, EasyPaisa, or enter your bank or wallet name.' });
     if (byCookie(req) || db.spins.some(s => s.phone === phone && isCoolingDown(s)))
       return send(res, 409, { error: 'You have already used your spin. You can spin again after 24 hours.' });
     const index = pick(), p = db.prizes[index], token = crypto.randomBytes(16).toString('hex');
-    const spin = { name, phone, token, index, label: p.label, win: p.win,
+    const spin = { name, phone, walletType, walletName: walletType === 'Other' ? walletName : '', token, index, label: p.label, win: p.win,
       wheel: db.prizes.map(x => ({ label: x.label, win: x.win })),
       code: crypto.randomBytes(4).toString('hex').toUpperCase(), time: new Date().toISOString() };
     db.spins.push(spin); save();
@@ -70,17 +75,28 @@ const server = http.createServer(async (req, res) => {
       const deleted = db.spins.length - remaining.length;
       db.spins = remaining;
       save();
-      return send(res, 200, { deleted, prizes: db.prizes, spins: db.spins.map(({ token, wheel, ...s }) => s) });
+      return send(res, 200, { deleted, prizes: db.prizes, spins: db.spins.map(({ token, wheel, ...s }) => s), notice: db.notice });
     }
     if (req.method === 'POST') {
-      const list = (await read(req)).prizes;
-      const ok = Array.isArray(list) && list.length >= 2 && list.length <= 12 &&
-        list.every(p => p && String(p.label).trim() && Number.isFinite(p.chance) && p.chance >= 0) &&
-        list.reduce((t, p) => t + Math.round(p.chance * 100), 0) === 10000;
-      if (!ok) return send(res, 400, { error: 'Use 2 to 12 named prizes with chances totalling 100.' });
-      db.prizes = list.map(p => ({ label: String(p.label).trim().slice(0, 14), chance: p.chance, win: !!p.win })); save();
+      const body = await read(req);
+      if (Object.hasOwn(body, 'prizes')) {
+        const list = body.prizes;
+        const ok = Array.isArray(list) && list.length >= 2 && list.length <= 12 &&
+          list.every(p => p && String(p.label).trim() && Number.isFinite(p.chance) && p.chance >= 0) &&
+          list.reduce((t, p) => t + Math.round(p.chance * 100), 0) === 10000;
+        if (!ok) return send(res, 400, { error: 'Use 2 to 12 named prizes with chances totalling 100.' });
+        db.prizes = list.map(p => ({ label: String(p.label).trim().slice(0, 14), chance: p.chance, win: !!p.win }));
+      }
+      if (Object.hasOwn(body, 'notice')) {
+        if (typeof body.notice !== 'string' || body.notice.length > 500)
+          return send(res, 400, { error: 'The notice must be 500 characters or fewer.' });
+        db.notice = body.notice.trim();
+      }
+      if (!Object.hasOwn(body, 'prizes') && !Object.hasOwn(body, 'notice'))
+        return send(res, 400, { error: 'No settings were provided.' });
+      save();
     }
-    return send(res, 200, { prizes: db.prizes, spins: db.spins.map(({ token, wheel, ...s }) => s) });
+    return send(res, 200, { prizes: db.prizes, spins: db.spins.map(({ token, wheel, ...s }) => s), notice: db.notice });
   }
   const file = { '/': 'index.html', '/admin': 'admin.html' }[url];
   if (!file) return send(res, 404, { error: 'Not found' });

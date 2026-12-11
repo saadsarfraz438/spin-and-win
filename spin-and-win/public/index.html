@@ -9,16 +9,23 @@ h1{margin:0;font-size:clamp(1.7rem,7vw,2.8rem);line-height:1.1}p{margin:6px 0}
 svg{display:block;width:100%;border-radius:50%;border:10px solid #f2b82e;transition:transform 5s cubic-bezier(.12,.7,.1,1)}
 form{max-width:340px;margin:auto;display:grid;gap:10px}
 input,button{font:inherit;padding:12px 14px;border-radius:10px;border:0}
+select{font:inherit;padding:12px 14px;border-radius:10px;border:0}
 button{background:#f2b82e;color:#143d36;font-weight:800;font-size:1.3rem;cursor:pointer}button:disabled{opacity:.5}
 :focus-visible{outline:3px solid #ff7a59}#msg{font-size:1.25rem;min-height:2em}
+#notice{position:fixed;right:24px;top:50%;transform:translateY(-50%);width:min(250px,calc(100vw - 32px));padding:16px;background:#fff;color:#143d36;border-left:5px solid #f2b82e;text-align:left;overflow-wrap:anywhere;box-shadow:0 8px 24px #0003}
+#notice h2{margin:0;font-size:1.15rem}#notice p{margin:8px 0 0;white-space:pre-wrap}
+@media(max-width:900px){#notice{position:static;transform:none;margin:18px auto}}
 @media(prefers-reduced-motion:reduce){svg{transition-duration:.5s}}
 </style>
 <h1>By Affiliate Marketing</h1><p>Spin & Win. One spin per person.</p>
 <div class="stage"><svg id="wheel" viewBox="-100 -100 200 200" role="img" aria-label="Prize wheel"></svg></div>
 <p id="msg" aria-live="polite"></p>
-<form id="form"><input name="name" placeholder="Your name" required maxlength="60"><input name="phone" placeholder="Mobile number (03XXXXXXXXX)" inputmode="tel" required><button>Spin</button></form>
+<form id="form"><input name="name" placeholder="Your name" required maxlength="60"><select name="walletType" required aria-label="Choose JazzCash, EasyPaisa, or another wallet"><option value="" selected disabled>Select JazzCash or EasyPaisa</option><option>JazzCash</option><option>EasyPaisa</option><option>Other</option></select><input name="walletName" placeholder="Bank or wallet name" maxlength="50" hidden><input name="phone" placeholder="Wallet number (03XXXXXXXXX)" inputmode="tel" required><button>Spin</button></form>
+<aside id="notice" hidden aria-live="polite"><h2>Important notice</h2><p></p></aside>
 <script>
 const $ = id => document.getElementById(id), wheel = $('wheel'), form = $('form'), btn = form.querySelector('button');
+const walletType = form.elements.walletType, walletName = form.elements.walletName;
+walletType.onchange = () => { walletName.hidden = walletType.value !== 'Other'; walletName.required = walletType.value === 'Other'; };
 const colors = ['#e4572e','#2b7a9b','#7b4fa3','#c2416b','#3f8f4f','#b7791f','#4757a8'];
 function draw(list) {
   const n = list.length, a = 360 / n, pt = d => `${100*Math.sin(d*Math.PI/180)} ${-100*Math.cos(d*Math.PI/180)}`;
@@ -28,6 +35,7 @@ function draw(list) {
 const turnTo = (i, n, turns) => wheel.style.transform = `rotate(${360*turns + 360 - (i+.5)*360/n}deg)`;
 const announce = r => $('msg').textContent = r.win ? `Congratulations! You won ${r.label}. Claim code: ${r.code}` : `${r.label}. No prize this time.`;
 fetch('/api/state').then(r => r.json()).then(s => {
+  if (s.notice) { $('notice').querySelector('p').textContent = s.notice; $('notice').hidden = false; }
   if (!s.used) return draw(s.prizes);
   const u = s.used; draw(u.prizes); turnTo(u.index, u.prizes.length, 0); form.hidden = true;
   announce(u); $('msg').prepend('You have already used your spin. ');
