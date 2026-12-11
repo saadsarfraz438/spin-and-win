@@ -1,7 +1,9 @@
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const PORT = process.env.PORT || 3000;
-const ADMIN = process.env.ADMIN_PASSWORD || crypto.randomBytes(6).toString('hex');
+const ADMIN = process.env.ADMIN_PASSWORD || (process.env.NODE_ENV === 'production' ? null : crypto.randomBytes(6).toString('hex'));
+if (!ADMIN) throw new Error('ADMIN_PASSWORD must be set in production.');
 const DB = path.join(__dirname, 'data.json');
+const SPIN_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 // chance is in percent; all must total 100
 const defaults = [
@@ -27,8 +29,10 @@ const read = req => new Promise(done => {
 });
 const byCookie = req => {
   const m = /(?:^|; )spin=([a-f0-9]+)/.exec(req.headers.cookie || '');
-  return m && db.spins.find(s => s.token === m[1]);
+  return m && db.spins.find(s => s.token === m[1] && Date.parse(s.time) > Date.now() - SPIN_COOLDOWN_MS);
 };
+const phoneNumber = value => String(value || '').replace(/[\s-]/g, '').replace(/^(\+92|0092|92)/, '0');
+const isCoolingDown = spin => Date.parse(spin.time) > Date.now() - SPIN_COOLDOWN_MS;
 const result = s => ({ prizes: s.wheel, index: s.index, label: s.label, win: s.win, code: s.code });
 
 function pick() { // secure random, decided only on the server
@@ -36,7 +40,7 @@ function pick() { // secure random, decided only on the server
   return db.prizes.findIndex(p => (r -= Math.round(p.chance * 100)) < 0);
 }
 
-http.createServer(async (req, res) => {
+const server = http.createServer(async (req, res) => {
   const url = req.url.split('?')[0];
   if (url === '/api/state') {
     const s = byCookie(req);
@@ -45,19 +49,29 @@ http.createServer(async (req, res) => {
   if (url === '/api/spin' && req.method === 'POST') {
     const b = await read(req);
     const name = String(b.name || '').trim().slice(0, 60);
-    const phone = String(b.phone || '').replace(/[\s-]/g, '').replace(/^(\+92|0092|92)/, '0');
+    const phone = phoneNumber(b.phone);
     if (!name || !/^03\d{9}$/.test(phone)) return send(res, 400, { error: 'Enter your name and a mobile number like 03001234567.' });
-    if (byCookie(req) || db.spins.some(s => s.phone === phone))
-      return send(res, 409, { error: 'You have already used your spin.' });
+    if (byCookie(req) || db.spins.some(s => s.phone === phone && isCoolingDown(s)))
+      return send(res, 409, { error: 'You have already used your spin. You can spin again after 24 hours.' });
     const index = pick(), p = db.prizes[index], token = crypto.randomBytes(16).toString('hex');
     const spin = { name, phone, token, index, label: p.label, win: p.win,
       wheel: db.prizes.map(x => ({ label: x.label, win: x.win })),
       code: crypto.randomBytes(4).toString('hex').toUpperCase(), time: new Date().toISOString() };
     db.spins.push(spin); save();
-    return send(res, 200, result(spin), { 'Set-Cookie': `spin=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000` });
+    const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+    return send(res, 200, result(spin), { 'Set-Cookie': `spin=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000${secure}` });
   }
   if (url === '/api/admin') {
     if (req.headers['x-password'] !== ADMIN) return send(res, 401, { error: 'Wrong password.' });
+    if (req.method === 'DELETE') {
+      const phone = phoneNumber((await read(req)).phone);
+      if (!/^03\d{9}$/.test(phone)) return send(res, 400, { error: 'A valid mobile number is required.' });
+      const remaining = db.spins.filter(s => s.phone !== phone);
+      const deleted = db.spins.length - remaining.length;
+      db.spins = remaining;
+      save();
+      return send(res, 200, { deleted, prizes: db.prizes, spins: db.spins.map(({ token, wheel, ...s }) => s) });
+    }
     if (req.method === 'POST') {
       const list = (await read(req)).prizes;
       const ok = Array.isArray(list) && list.length >= 2 && list.length <= 12 &&
@@ -72,4 +86,10 @@ http.createServer(async (req, res) => {
   if (!file) return send(res, 404, { error: 'Not found' });
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
   fs.createReadStream(path.join(__dirname, 'public', file)).pipe(res);
-}).listen(PORT, () => console.log(`Open http://localhost:${PORT}\nAdmin: /admin  password: ${ADMIN}`));
+});
+
+if (require.main === module) {
+  server.listen(PORT, () => console.log(`Open http://localhost:${PORT}\nAdmin: /admin`));
+}
+
+module.exports = server;

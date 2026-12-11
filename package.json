@@ -1,0 +1,11 @@
+{
+  "name": "spin-and-win",
+  "private": true,
+  "scripts": {
+    "start": "node spin-and-win/server.js",
+    "dev": "node spin-and-win/server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

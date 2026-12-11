@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "builds": [
+    { "src": "api/index.js", "use": "@vercel/node" },
+    { "src": "spin-and-win/public/**", "use": "@vercel/static" }
+  ],
+  "routes": [
+    { "src": "/api/(.*)", "dest": "/api/index.js" },
+    { "src": "/admin", "dest": "/spin-and-win/public/admin.html" },
+    { "src": "/", "dest": "/spin-and-win/public/index.html" },
+    { "src": "/(.*)", "dest": "/spin-and-win/public/$1" }
+  ]
+}

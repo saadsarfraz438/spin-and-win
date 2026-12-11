@@ -1,0 +1,15 @@
+# Local and runtime data
+spin-and-win/data.json
+spin-and-win/data.json.tmp
+.env
+.env.*
+!.env.example
+
+# Dependencies and logs
+node_modules/
+npm-debug.log*
+*.log
+
+# OS and editor files
+.DS_Store
+.vscode/

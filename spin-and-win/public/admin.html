@@ -11,14 +11,26 @@ function row(p = { label: '', chance: 0, win: false }) {
   const [l, c, w] = d.querySelectorAll('input'); l.value = p.label; c.value = p.chance; w.checked = p.win;
   d.querySelector('button').onclick = () => d.remove(); $('rows').append(d);
 }
-async function call(body) {
-  const res = await fetch('/api/admin', { method: body ? 'POST' : 'GET', headers: { 'x-password': $('pw').value }, body: body && JSON.stringify(body) });
-  const r = await res.json(); $('msg').textContent = r.error || (body ? 'Prizes saved.' : '');
+async function call(body, method = body ? 'POST' : 'GET') {
+  const res = await fetch('/api/admin', { method, headers: { 'x-password': $('pw').value }, body: body && JSON.stringify(body) });
+  const r = await res.json();
+  $('msg').textContent = r.error || (method === 'POST' ? 'Prizes saved.' : method === 'DELETE' ? `Deleted ${r.deleted} spin record(s).` : '');
   if (!res.ok) return;
   $('panel').hidden = false; $('rows').textContent = ''; r.prizes.forEach(row);
   const t = $('spins'); t.textContent = '';
-  [['Name','Mobile','Result','Code','Time'], ...r.spins.map(s => [s.name, s.phone, s.label, s.code, new Date(s.time).toLocaleString()])]
-    .forEach(cells => { const tr = t.insertRow(); cells.forEach(v => tr.insertCell().textContent = v); });
+  const headers = ['Name','Mobile','Result','Code','Time','Actions'];
+  const head = t.insertRow(); headers.forEach(v => head.insertCell().textContent = v);
+  r.spins.forEach(s => {
+    const tr = t.insertRow();
+    [s.name, s.phone, s.label, s.code, new Date(s.time).toLocaleString()].forEach(v => tr.insertCell().textContent = v);
+    const action = tr.insertCell(), button = document.createElement('button');
+    button.textContent = 'Delete user data';
+    button.onclick = () => {
+      if (confirm(`Delete all spin data for ${s.phone}? They will be able to spin again immediately.`))
+        call({ phone: s.phone }, 'DELETE');
+    };
+    action.append(button);
+  });
 }
 $('login').onclick = () => call(); $('add').onclick = () => row();
 $('save').onclick = () => call({ prizes: [...$('rows').children].map(d => { const [l, c, w] = d.querySelectorAll('input'); return { label: l.value, chance: Number(c.value), win: w.checked }; }) });
