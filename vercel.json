@@ -4,7 +4,7 @@
     { "src": "spin-and-win/public/**", "use": "@vercel/static" }
   ],
   "routes": [
-    { "src": "/api/(.*)", "dest": "https://YOUR-RENDER-SERVICE.onrender.com/api/$1" },
+    { "src": "/api/(.*)", "dest": "https://spin-and-win-7i91.onrender.com/api/$1" },
     { "src": "/admin", "dest": "/spin-and-win/public/admin.html" },
     { "src": "/", "dest": "/spin-and-win/public/index.html" },
     { "src": "/(.*)", "dest": "/spin-and-win/public/$1" }
